@@ -1,4 +1,4 @@
-# KGBV Staff Punch Report — WhatsApp Automation System
+# Attendance report system  — WhatsApp Automation System
 
 Automated daily attendance report system that:
 1. Runs a MySQL stored procedure at **5:00 PM IST** every day with today's date
