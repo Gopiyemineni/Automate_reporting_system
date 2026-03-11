@@ -54,10 +54,12 @@ def send_whatsapp_message(message: str) -> bool:
         return False
 
     chat_id = _format_chat_id(phone)
-    url = (
-        f"https://api.green-api.com"
-        f"/waInstance{id_instance}/sendMessage/{api_token}"
-    )
+
+    # Use custom API URL if provided (instance-specific), else default
+    base_url = os.environ.get(
+        "GREENAPI_API_URL", "https://api.green-api.com"
+    ).rstrip("/")
+    url = f"{base_url}/waInstance{id_instance}/sendMessage/{api_token}"
     payload = {
         "chatId": chat_id,
         "message": message,
