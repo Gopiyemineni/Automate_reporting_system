@@ -28,11 +28,25 @@ load_dotenv()
 
 logger = get_logger("main")
 
-# --- Schedule time: 17:00 IST --- 
-# Railway servers run in UTC by default.
-# IST = UTC+5:30, so 17:00 IST = 11:30 UTC.
-# Change SCHEDULE_TIME env var to override (format: "HH:MM" in 24h, UTC).
-SCHEDULE_TIME = os.environ.get("SCHEDULE_TIME", "11:30")
+# --- Schedule time in IST (set this as IST time, e.g. "18:30" for 6:30 PM IST) ---
+# SCHEDULE_TIME env var format: "HH:MM" in 24h IST.
+# Default: 17:00 IST (5:00 PM)
+SCHEDULE_TIME_IST = os.environ.get("SCHEDULE_TIME", "17:00")
+
+
+def _ist_to_utc(ist_time_str: str) -> str:
+    """Convert 'HH:MM' IST string to 'HH:MM' UTC string for the scheduler."""
+    try:
+        h, m = map(int, ist_time_str.split(":"))
+        total_minutes = h * 60 + m - 330  # subtract IST offset (UTC+5:30 = 330 min)
+        if total_minutes < 0:
+            total_minutes += 1440  # wrap around midnight
+        return f"{(total_minutes // 60) % 24:02d}:{total_minutes % 60:02d}"
+    except Exception:
+        return "11:30"  # fallback default
+
+
+SCHEDULE_TIME_UTC = _ist_to_utc(SCHEDULE_TIME_IST)
 
 
 def run_report_pipeline() -> None:
@@ -111,11 +125,10 @@ def _send_error_notification(error_detail: str) -> None:
 
 def main() -> None:
     logger.info("🟢 KGBV Report Automation System starting...")
-    logger.info("Scheduled daily run at: %s UTC (%s IST)", SCHEDULE_TIME,
-                _utc_to_ist(SCHEDULE_TIME))
+    logger.info("Scheduled daily run at: %s IST (%s UTC)",
+                SCHEDULE_TIME_IST, SCHEDULE_TIME_UTC)
 
-    # Register the job
-    schedule.every().day.at(SCHEDULE_TIME).do(run_report_pipeline)
+    schedule.every().day.at(SCHEDULE_TIME_UTC).do(run_report_pipeline)
 
     logger.info("Scheduler initialized. Waiting for scheduled time...")
 
@@ -123,18 +136,6 @@ def main() -> None:
     while True:
         schedule.run_pending()
         time.sleep(30)  # Check every 30 seconds
-
-
-def _utc_to_ist(utc_time_str: str) -> str:
-    """Convert 'HH:MM' UTC string to IST string for display only."""
-    try:
-        h, m = map(int, utc_time_str.split(":"))
-        total_minutes = h * 60 + m + 330  # IST is UTC+5:30 = 330 minutes
-        ist_h = (total_minutes // 60) % 24
-        ist_m = total_minutes % 60
-        return f"{ist_h:02d}:{ist_m:02d}"
-    except Exception:
-        return "unknown"
 
 
 if __name__ == "__main__":
