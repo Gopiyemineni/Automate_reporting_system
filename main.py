@@ -28,25 +28,11 @@ load_dotenv()
 
 logger = get_logger("main")
 
-# --- Schedule time in IST (set this as IST time, e.g. "18:30" for 6:30 PM IST) ---
-# SCHEDULE_TIME env var format: "HH:MM" in 24h IST.
-# Default: 17:00 IST (5:00 PM)
+# SCHEDULE_TIME env var: IST time in 24h format (e.g. "17:00" = 5:00 PM IST)
+# The schedule library uses LOCAL system time.
+# Locally (Windows IST) → works as-is.
+# On Railway → set TZ=Asia/Kolkata env var so server runs in IST.
 SCHEDULE_TIME_IST = os.environ.get("SCHEDULE_TIME", "17:00")
-
-
-def _ist_to_utc(ist_time_str: str) -> str:
-    """Convert 'HH:MM' IST string to 'HH:MM' UTC string for the scheduler."""
-    try:
-        h, m = map(int, ist_time_str.split(":"))
-        total_minutes = h * 60 + m - 330  # subtract IST offset (UTC+5:30 = 330 min)
-        if total_minutes < 0:
-            total_minutes += 1440  # wrap around midnight
-        return f"{(total_minutes // 60) % 24:02d}:{total_minutes % 60:02d}"
-    except Exception:
-        return "11:30"  # fallback default
-
-
-SCHEDULE_TIME_UTC = _ist_to_utc(SCHEDULE_TIME_IST)
 
 
 def run_report_pipeline() -> None:
@@ -125,12 +111,11 @@ def _send_error_notification(error_detail: str) -> None:
 
 def main() -> None:
     logger.info("🟢 KGBV Report Automation System starting...")
-    logger.info("Scheduled daily run at: %s IST (%s UTC)",
-                SCHEDULE_TIME_IST, SCHEDULE_TIME_UTC)
+    logger.info("Scheduled daily run at: %s IST (local system time)", SCHEDULE_TIME_IST)
 
-    schedule.every().day.at(SCHEDULE_TIME_UTC).do(run_report_pipeline)
+    schedule.every().day.at(SCHEDULE_TIME_IST).do(run_report_pipeline)
 
-    logger.info("Scheduler initialized. Waiting for scheduled time...")
+    logger.info("Scheduler initialized. Waiting for %s IST...", SCHEDULE_TIME_IST)
 
     # Keep the process alive
     while True:
