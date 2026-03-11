@@ -1,9 +1,9 @@
 # KGBV Staff Punch Report — WhatsApp Automation System
 
 Automated daily attendance report system that:
-1. Runs a MySQL stored procedure at **5:00 PM IST** every day
-2. Formats the result into a clean WhatsApp summary
-3. Sends it automatically via the **CallMeBot WhatsApp API**
+1. Runs a MySQL stored procedure at **5:00 PM IST** every day with today's date
+2. Saves the full report to **CSV and Excel** files
+3. Sends a WhatsApp notification via **pywhatkit**
 4. Hosted on **Railway** — runs 24/7 without a local laptop
 
 ---
@@ -13,15 +13,18 @@ Automated daily attendance report system that:
 ```
 whapp_report_dse/
 ├── main.py              # Scheduler entry point
-├── db.py                # MySQL connection + stored procedure
-├── report.py            # Report formatting
-├── whatsapp_sender.py   # CallMeBot WhatsApp API
+├── db.py                # MySQL connection + stored procedure (with date param)
+├── export.py            # Saves results to CSV and Excel
+├── report.py            # Builds simple WhatsApp message
+├── whatsapp_sender.py   # pywhatkit WhatsApp sender
 ├── logger.py            # Logging setup
 ├── requirements.txt     # Python dependencies
 ├── Procfile             # Railway worker definition
-├── railway.toml         # Railway deployment config
+├── railway.toml         # Railway auto-restart config
+├── nixpacks.toml        # Installs Chromium + Xvfb for Railway
 ├── .env.example         # Environment variable template
 └── logs/                # Log files (auto-created)
+└── reports/             # Daily CSV + Excel files (auto-created)
 ```
 
 ---
@@ -36,26 +39,23 @@ Copy `.env.example` to `.env` for local testing. On Railway, set these in the **
 | `DB_PORT` | MySQL port | `3306` |
 | `DB_USER` | Database username | `root` |
 | `DB_PASSWORD` | Database password | `secret123` |
-| `DB_NAME` | Database/schema name | `R04` |
+| `DB_NAME` | Database/schema name | `data_load` |
 | `WHATSAPP_PHONE` | Recipient phone with country code | `+919876543210` |
-| `CALLMEBOT_APIKEY` | CallMeBot API key | `123456` |
 | `SCHEDULE_TIME` | UTC time to run (HH:MM) | `11:30` (= 5 PM IST) |
 
 ---
 
-## 📱 WhatsApp Setup (CallMeBot — One-Time)
+## Pipeline (Daily at 5 PM IST)
 
-> Do this **once** before deploying.
-
-1. **Save** the number `+34 644 71 02 96` in your phone contacts (name it "CallMeBot")
-2. **Send a WhatsApp message** to that number:
-   ```
-   I allow callmebot to send me messages
-   ```
-3. You will receive a reply with your **API key** (e.g., `1234567`)
-4. Set `CALLMEBOT_APIKEY=1234567` in your environment variables
-
-Reference: [CallMeBot Free WhatsApp API](https://www.callmebot.com/blog/free-api-whatsapp-messages/)
+```
+1. Connect to MySQL
+2. CALL data_load.Usp_get_kgbvsssa_schoolstaff_punchreport('YYYY-MM-DD')
+3. Save → reports/KGBV_Staff_Punch_Report_YYYY-MM-DD.csv
+          reports/KGBV_Staff_Punch_Report_YYYY-MM-DD.xlsx
+4. Send WhatsApp:
+      KGBV Staff Punch Report
+      Date: DD-MM-YYYY
+```
 
 ---
 
@@ -65,14 +65,6 @@ Reference: [CallMeBot Free WhatsApp API](https://www.callmebot.com/blog/free-api
 
 ```bash
 cd d:\whapp_report_dse
-git init
-git add .
-git commit -m "Initial commit: KGBV report automation"
-```
-
-Create a new **private** repository on [github.com](https://github.com) and push:
-
-```bash
 git remote add origin https://github.com/YOUR_USERNAME/YOUR_REPO.git
 git branch -M main
 git push -u origin main
@@ -83,16 +75,14 @@ git push -u origin main
 1. Go to [railway.app](https://railway.app) and log in
 2. Click **"New Project"** → **"Deploy from GitHub repo"**
 3. Select your repository
-4. Railway will auto-detect Python via `Procfile`
 
 ### Step 3: Set Environment Variables
 
-1. In Railway dashboard, click your service → **"Variables"** tab
-2. Add all variables from the [Environment Variables](#️-environment-variables) table above
+In Railway dashboard → your service → **"Variables"** tab, add all variables from the table above.
 
-### Step 4: Deploy
+### Step 4: Deploy & Verify
 
-Railway will automatically build and start the worker. Check the **"Logs"** tab to confirm:
+Check **Logs** tab for:
 ```
 🟢 KGBV Report Automation System starting...
 Scheduled daily run at: 11:30 UTC (17:00 IST)
@@ -104,42 +94,24 @@ Scheduler initialized. Waiting for scheduled time...
 ## 🧪 Local Testing
 
 ```bash
-# Install dependencies
 pip install -r requirements.txt
-
-# Copy and fill in environment variables
-copy .env.example .env
-# Edit .env with your actual credentials
-
-# Run the scheduler
+copy .env.example .env   # Fill in your credentials
 python main.py
 ```
 
-To test the pipeline **immediately** (without waiting for 5 PM), temporarily edit `SCHEDULE_TIME` in your `.env`:
-```
-SCHEDULE_TIME=HH:MM   # Set to 2 minutes from now (in UTC)
-```
+To test immediately, set `SCHEDULE_TIME` in `.env` to 2 minutes from now (in UTC).
+
+> **Note:** pywhatkit opens Chrome and sends via WhatsApp Web. Make sure Chrome is installed and WhatsApp Web is logged in before running locally.
 
 ---
 
-## 📄 Log Files
+## � Log & Report Files
 
-Logs are stored in `logs/app.log` (auto-created). The rotating logger keeps up to **3 × 5 MB** of history.
-
-On Railway, logs are visible in the **Railway dashboard → Logs** tab.
-
----
-
-## 📝 Sample WhatsApp Report
-
-```
-*KGBV Staff Punch Report*
-Date: 11-03-2026
-
-Total Staff : 45
-Present     : 38 ✅
-Absent      : 7 ❌
-```
+| Path | Contents |
+|---|---|
+| `logs/app.log` | Execution logs (rotating, max 3 × 5 MB) |
+| `reports/KGBV_Staff_Punch_Report_YYYY-MM-DD.csv` | Full attendance data (CSV) |
+| `reports/KGBV_Staff_Punch_Report_YYYY-MM-DD.xlsx` | Full attendance data (Excel, styled) |
 
 ---
 
@@ -148,7 +120,7 @@ Absent      : 7 ❌
 | Issue | Solution |
 |---|---|
 | DB connection fails | Check `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, firewall rules |
-| Stored procedure error | Verify the procedure exists in schema `R04` and user has `EXECUTE` permission |
-| WhatsApp not receiving | Re-do CallMeBot activation; verify `WHATSAPP_PHONE` format (`+91...`) |
-| Railway not running | Check **Logs** tab; ensure `Procfile` says `worker: python main.py` |
-| Wrong trigger time | Adjust `SCHEDULE_TIME` env var — value must be in **UTC** (`11:30` = 5 PM IST) |
+| Stored procedure error | Verify proc exists in `data_load` schema and user has `EXECUTE` permission |
+| WhatsApp not sending | Ensure Chrome is installed; WhatsApp Web is logged in |
+| Railway not running | Check **Logs** tab; ensure `Procfile` says `worker: xvfb-run ... python main.py` |
+| Wrong trigger time | `SCHEDULE_TIME` must be in **UTC** — `11:30 UTC = 5:00 PM IST` |
