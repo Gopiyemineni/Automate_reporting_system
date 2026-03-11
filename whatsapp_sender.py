@@ -1,78 +1,77 @@
 """
-whatsapp_sender.py — Send WhatsApp messages using the CallMeBot free API.
+whatsapp_sender.py — Send WhatsApp messages using pywhatkit.
 
-Setup instructions (one-time, done by user):
-  1. Save the phone number +34 644 71 02 96 in your contacts.
-  2. Send the message "I allow callmebot to send me messages" on WhatsApp.
-  3. You'll receive an API key back. Set it as the CALLMEBOT_APIKEY env var.
+pywhatkit uses web.whatsapp.com via a browser session to send messages.
 
-Reference: https://www.callmebot.com/blog/free-api-whatsapp-messages/
+Requirements:
+  - Google Chrome or Chromium must be installed.
+  - WhatsApp Web must be logged in and the session kept active in the browser.
+
+On Railway (headless Linux): pywhatkit needs a virtual display (Xvfb) and
+Chrome installed. The nixpacks build config handles this automatically via
+the packages listed in nixpacks.toml.
+
+For local use: just make sure Chrome is installed and WhatsApp Web is logged in.
 """
 
 import os
-import urllib.parse
-import requests
+import pywhatkit
+from datetime import datetime, timezone, timedelta
 from logger import get_logger
 
 logger = get_logger(__name__)
 
-CALLMEBOT_ENDPOINT = "https://api.callmebot.com/whatsapp.php"
-REQUEST_TIMEOUT_SECONDS = 30
+# IST offset = UTC+5:30
+IST = timezone(timedelta(hours=5, minutes=30))
 
 
 def send_whatsapp_message(message: str) -> bool:
     """
-    Sends a WhatsApp message to the configured phone number via CallMeBot API.
+    Sends a WhatsApp message to the configured phone number using pywhatkit.
 
     Environment variables required:
-        WHATSAPP_PHONE  — Recipient phone number with country code, e.g. +919876543210
-        CALLMEBOT_APIKEY — API key obtained from CallMeBot setup
+        WHATSAPP_PHONE — Recipient phone number with country code, e.g. +919876543210
 
     Args:
-        message: The plain-text (or WhatsApp markdown) message to send.
+        message: The plain-text message to send.
 
     Returns:
-        True if the message was sent successfully, False otherwise.
+        True if the message was dispatched successfully, False otherwise.
     """
     phone = os.environ.get("WHATSAPP_PHONE", "").strip()
-    api_key = os.environ.get("CALLMEBOT_APIKEY", "").strip()
 
     if not phone:
         logger.error("WHATSAPP_PHONE environment variable is not set.")
         return False
-    if not api_key:
-        logger.error("CALLMEBOT_APIKEY environment variable is not set.")
-        return False
 
-    encoded_message = urllib.parse.quote(message)
-    url = f"{CALLMEBOT_ENDPOINT}?phone={phone}&text={encoded_message}&apikey={api_key}"
+    # Get current IST time and schedule message to send 2 minutes from now
+    now_ist = datetime.now(IST)
+    send_hour = now_ist.hour
+    send_minute = now_ist.minute + 2
 
-    logger.info("Sending WhatsApp message to %s via CallMeBot...", phone)
+    # Handle minute overflow
+    if send_minute >= 60:
+        send_minute -= 60
+        send_hour = (send_hour + 1) % 24
+
+    logger.info(
+        "Sending WhatsApp message to %s at %02d:%02d IST via pywhatkit...",
+        phone, send_hour, send_minute,
+    )
 
     try:
-        response = requests.get(url, timeout=REQUEST_TIMEOUT_SECONDS)
-        response.raise_for_status()
+        pywhatkit.sendwhatmsg(
+            phone_no=phone,
+            message=message,
+            time_hour=send_hour,
+            time_min=send_minute,
+            wait_time=20,       # Seconds to wait for WhatsApp Web to load
+            tab_close=True,     # Close browser tab after sending
+            close_time=3,       # Seconds to wait before closing tab
+        )
+        logger.info("✅ WhatsApp message sent successfully via pywhatkit.")
+        return True
 
-        response_text = response.text.strip()
-        logger.info("CallMeBot API response [%d]: %s", response.status_code, response_text)
-
-        # CallMeBot returns "Message queued" or similar on success
-        if response.status_code == 200:
-            logger.info("✅ WhatsApp message sent successfully.")
-            return True
-        else:
-            logger.error("❌ Unexpected status code from CallMeBot: %d", response.status_code)
-            return False
-
-    except requests.exceptions.Timeout:
-        logger.error("❌ WhatsApp send failed: Request timed out after %ds.", REQUEST_TIMEOUT_SECONDS)
-        return False
-    except requests.exceptions.ConnectionError as e:
-        logger.error("❌ WhatsApp send failed: Connection error — %s", e)
-        return False
-    except requests.exceptions.HTTPError as e:
-        logger.error("❌ WhatsApp send failed: HTTP error — %s", e)
-        return False
-    except requests.exceptions.RequestException as e:
-        logger.error("❌ WhatsApp send failed: Unexpected error — %s", e)
+    except Exception as e:
+        logger.error("❌ WhatsApp send failed via pywhatkit: %s", e)
         return False
