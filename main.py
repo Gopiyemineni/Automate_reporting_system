@@ -5,10 +5,10 @@ Scheduler runs the full pipeline once every day at 17:00 IST (5:00 PM).
 The process runs indefinitely — designed for Railway cloud deployment.
 
 Pipeline:
-  1. Connect to MySQL database
-  2. Execute stored procedure
-  3. Format summary report
-  4. Send to WhatsApp via CallMeBot API
+  1. Connect to MySQL database & execute stored procedure
+  2. Save results to CSV and Excel files
+  3. Generate formatted summary
+  4. Send summary to WhatsApp via pywhatkit
 """
 
 import os
@@ -18,6 +18,7 @@ from datetime import datetime
 from dotenv import load_dotenv
 
 from db import execute_punch_report
+from export import export_report
 from report import generate_summary
 from whatsapp_sender import send_whatsapp_message
 from logger import get_logger
@@ -36,7 +37,11 @@ SCHEDULE_TIME = os.environ.get("SCHEDULE_TIME", "11:30")
 
 def run_report_pipeline() -> None:
     """
-    Full pipeline: fetch data → format report → send WhatsApp message.
+    Full pipeline:
+      1. Fetch data from MySQL stored procedure
+      2. Save to CSV + Excel
+      3. Format WhatsApp summary
+      4. Send WhatsApp message
     All errors are caught and logged without crashing the scheduler loop.
     """
     run_start = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S UTC")
@@ -54,25 +59,38 @@ def run_report_pipeline() -> None:
         logger.info("=" * 60)
         return
 
-    # Step 2: Generate report summary
+    # Step 2: Save results to CSV and Excel
+    try:
+        exported = export_report(rows)
+        csv_path  = exported.get("csv")
+        xlsx_path = exported.get("excel")
+        if csv_path:
+            logger.info("📄 CSV  saved: %s", csv_path)
+        if xlsx_path:
+            logger.info("📊 Excel saved: %s", xlsx_path)
+    except Exception as export_err:
+        # Export failure is non-fatal — log and continue
+        logger.error("⚠️  STEP 2 WARNING — Export error (continuing): %s", export_err)
+
+    # Step 3: Generate report summary
     try:
         summary = generate_summary(rows)
     except Exception as report_err:
-        logger.error("❌ STEP 2 FAILED — Report generation error: %s", report_err)
+        logger.error("❌ STEP 3 FAILED — Report generation error: %s", report_err)
         _send_error_notification(f"Report generation error: {report_err}")
         logger.info("Pipeline aborted due to report generation failure.")
         logger.info("=" * 60)
         return
 
-    # Step 3: Send WhatsApp message
+    # Step 4: Send WhatsApp message
     try:
         success = send_whatsapp_message(summary)
         if success:
             logger.info("✅ Pipeline completed successfully. Report sent via WhatsApp.")
         else:
-            logger.error("❌ STEP 3 FAILED — WhatsApp message was not delivered.")
+            logger.error("❌ STEP 4 FAILED — WhatsApp message was not delivered.")
     except Exception as wa_err:
-        logger.error("❌ STEP 3 FAILED — WhatsApp send exception: %s", wa_err)
+        logger.error("❌ STEP 4 FAILED — WhatsApp send exception: %s", wa_err)
 
     logger.info("=" * 60)
 
