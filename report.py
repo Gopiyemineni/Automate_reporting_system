@@ -1,6 +1,5 @@
 """
-report.py — Builds the simple WhatsApp notification message.
-Just the report name and date — no data breakdown.
+report.py — Builds the WhatsApp caption sent with the Excel attachment.
 """
 
 from datetime import date
@@ -10,8 +9,12 @@ logger = get_logger(__name__)
 
 
 def generate_summary(rows: list[dict]) -> str:
-    """Returns a simple report-name message for WhatsApp."""
+    """Returns the caption that accompanies the Excel file on WhatsApp."""
     report_date = date.today().strftime("%d-%m-%Y")
-    message = f"KGBV Staff Punch Report\nDate: {report_date}"
-    logger.info("WhatsApp message prepared: %s", message)
+    message = (
+        f"KGBV Staff Punch Report\n"
+        f"Date: {report_date}\n"
+        f"Please find the attached report"
+    )
+    logger.info("WhatsApp caption prepared: %s", message)
     return message

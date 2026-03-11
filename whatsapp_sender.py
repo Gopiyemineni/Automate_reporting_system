@@ -28,62 +28,86 @@ def _format_chat_id(phone: str) -> str:
     return phone.lstrip("+") + "@c.us"
 
 
-def send_whatsapp_message(message: str) -> bool:
-    """
-    Sends a WhatsApp message via Green API.
-
-    Env vars required:
-        WHATSAPP_PHONE          — Recipient phone, e.g. +918790309981
-        GREENAPI_ID_INSTANCE    — Instance ID from Green API dashboard
-        GREENAPI_API_TOKEN      — API token from Green API dashboard
-
-    Returns True on success, False on failure.
-    """
+def _get_credentials():
+    """Returns (phone, id_instance, api_token, base_url) from env vars."""
     phone = os.environ.get("WHATSAPP_PHONE", "").strip()
     id_instance = os.environ.get("GREENAPI_ID_INSTANCE", "").strip()
     api_token = os.environ.get("GREENAPI_API_TOKEN", "").strip()
+    base_url = os.environ.get("GREENAPI_API_URL", "https://api.green-api.com").rstrip("/")
+    return phone, id_instance, api_token, base_url
 
-    if not phone:
-        logger.error("WHATSAPP_PHONE env var is not set.")
-        return False
-    if not id_instance:
-        logger.error("GREENAPI_ID_INSTANCE env var is not set.")
-        return False
-    if not api_token:
-        logger.error("GREENAPI_API_TOKEN env var is not set.")
+
+def send_whatsapp_message(message: str) -> bool:
+    """
+    Sends a WhatsApp text message via Green API.
+    Returns True on success, False on failure.
+    """
+    phone, id_instance, api_token, base_url = _get_credentials()
+
+    if not all([phone, id_instance, api_token]):
+        logger.error("Missing required env vars: WHATSAPP_PHONE, GREENAPI_ID_INSTANCE, GREENAPI_API_TOKEN")
         return False
 
     chat_id = _format_chat_id(phone)
-
-    # Use custom API URL if provided (instance-specific), else default
-    base_url = os.environ.get(
-        "GREENAPI_API_URL", "https://api.green-api.com"
-    ).rstrip("/")
     url = f"{base_url}/waInstance{id_instance}/sendMessage/{api_token}"
-    payload = {
-        "chatId": chat_id,
-        "message": message,
-    }
+    payload = {"chatId": chat_id, "message": message}
 
     logger.info("Sending WhatsApp message to %s via Green API...", phone)
 
     try:
         response = requests.post(url, json=payload, timeout=30)
         response.raise_for_status()
-        data = response.json()
-        logger.info("✅ WhatsApp sent! Green API response: %s", data)
+        logger.info("✅ WhatsApp sent! Green API response: %s", response.json())
+        return True
+    except requests.exceptions.RequestException as e:
+        logger.error("❌ WhatsApp message failed: %s", e)
+        return False
+
+
+def send_whatsapp_file(file_path: str, caption: str = "") -> bool:
+    """
+    Sends a file (e.g. Excel report) as a WhatsApp attachment via Green API.
+
+    Uses the sendFileByUpload endpoint with multipart/form-data.
+
+    Args:
+        file_path: Absolute or relative path to the file to send.
+        caption:   Optional caption shown below the file.
+
+    Returns True on success, False on failure.
+    """
+    phone, id_instance, api_token, base_url = _get_credentials()
+
+    if not all([phone, id_instance, api_token]):
+        logger.error("Missing required env vars for file upload.")
+        return False
+
+    if not os.path.isfile(file_path):
+        logger.error("❌ File not found: %s", file_path)
+        return False
+
+    chat_id = _format_chat_id(phone)
+    url = f"{base_url}/waInstance{id_instance}/sendFileByUpload/{api_token}"
+    file_name = os.path.basename(file_path)
+
+    logger.info("Sending Excel file '%s' to %s via Green API...", file_name, phone)
+
+    try:
+        with open(file_path, "rb") as f:
+            files = {
+                "file": (
+                    file_name,
+                    f,
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                )
+            }
+            data = {"chatId": chat_id, "caption": caption}
+            response = requests.post(url, data=data, files=files, timeout=60)
+
+        response.raise_for_status()
+        logger.info("✅ Excel file sent! Green API response: %s", response.json())
         return True
 
-    except requests.exceptions.Timeout:
-        logger.error("❌ WhatsApp send failed: Request timed out.")
-        return False
-    except requests.exceptions.ConnectionError as e:
-        logger.error("❌ WhatsApp send failed: Connection error — %s", e)
-        return False
-    except requests.exceptions.HTTPError as e:
-        logger.error("❌ WhatsApp send failed: HTTP error — %s | Body: %s",
-                     e, getattr(e.response, 'text', ''))
-        return False
     except requests.exceptions.RequestException as e:
-        logger.error("❌ WhatsApp send failed: %s", e)
+        logger.error("❌ File send failed: %s", e)
         return False

@@ -20,7 +20,7 @@ from dotenv import load_dotenv
 from db import execute_punch_report
 from export import export_report
 from report import generate_summary
-from whatsapp_sender import send_whatsapp_message
+from whatsapp_sender import send_whatsapp_message, send_whatsapp_file
 from logger import get_logger
 
 # Load .env file (for local development; Railway uses env vars directly)
@@ -82,13 +82,23 @@ def run_report_pipeline() -> None:
         logger.info("=" * 60)
         return
 
-    # Step 4: Send WhatsApp message
+    # Step 4: Send Excel file with caption via WhatsApp
     try:
-        success = send_whatsapp_message(summary)
-        if success:
-            logger.info("✅ Pipeline completed successfully. Report sent via WhatsApp.")
+        if xlsx_path:
+            # Send Excel file with caption message
+            success = send_whatsapp_file(xlsx_path, caption=summary)
+            if success:
+                logger.info("✅ Pipeline completed. Excel report sent via WhatsApp.")
+            else:
+                # Fallback: send text message only
+                logger.warning("⚠️ File send failed — sending text message only as fallback.")
+                send_whatsapp_message(summary)
         else:
-            logger.error("❌ STEP 4 FAILED — WhatsApp message was not delivered.")
+            # No Excel file available — send text only
+            logger.warning("⚠️ No Excel file — sending text message only.")
+            success = send_whatsapp_message(summary)
+            if success:
+                logger.info("✅ Text message sent via WhatsApp.")
     except Exception as wa_err:
         logger.error("❌ STEP 4 FAILED — WhatsApp send exception: %s", wa_err)
 
