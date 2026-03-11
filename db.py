@@ -5,6 +5,7 @@ All credentials are loaded from environment variables.
 
 import os
 import mysql.connector
+from datetime import date
 from mysql.connector import Error
 from logger import get_logger
 
@@ -18,7 +19,7 @@ def get_db_config() -> dict:
         "port": int(os.environ.get("DB_PORT", 3306)),
         "user": os.environ["DB_USER"],
         "password": os.environ["DB_PASSWORD"],
-        "database": os.environ.get("DB_NAME", "R04"),
+        "database": os.environ.get("DB_NAME", "data_load"),
         "connection_timeout": 30,
     }
 
@@ -54,8 +55,14 @@ def execute_punch_report() -> list[dict]:
 
         cursor = connection.cursor(dictionary=True)
 
-        logger.info("Executing stored procedure: Usp_get_kgbvsssa_schoolstaff_punchreport...")
-        cursor.callproc("R04.Usp_get_kgbvsssa_schoolstaff_punchreport")
+        today = date.today().strftime("%Y-%m-%d")
+        logger.info(
+            "Executing stored procedure with date: %s", today
+        )
+        cursor.callproc(
+            "data_load.Usp_get_kgbvsssa_schoolstaff_punchreport",
+            [today]
+        )
 
         rows = []
         # Stored procedures may return multiple result sets; collect all
