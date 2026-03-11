@@ -1,15 +1,11 @@
-# nixpacks.toml — Build configuration for Railway deployment with pywhatkit
-# pywhatkit requires Google Chrome + a virtual display (Xvfb) on headless Linux
+# nixpacks.toml — Build configuration for Railway deployment
+# Green API is HTTP-based — no browser or virtual display needed
 
 [phases.setup]
-nixPkgs = [
-    "chromium",
-    "xvfb-run",
-    "python311",
-]
+nixPkgs = ["python311"]
 
 [phases.install]
 cmds = ["pip install -r requirements.txt"]
 
 [start]
-cmd = "xvfb-run --auto-servernum --server-args='-screen 0 1920x1080x24' python main.py"
+cmd = "python main.py"
